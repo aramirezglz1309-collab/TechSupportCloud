@@ -1,29 +1,18 @@
-
 const express = require('express');
-const mysql = require('mysql2/promise');
+const db = require('./config/db');
+const authRoutes = require('./routes/auth.routes');
+
 require('dotenv').config();
 
 const app = express();
 
-// Permitir recibir información en formato JSON
+// Middleware
 app.use(express.json());
 
-// Configuración de conexión con MySQL
+// Rutas de autenticación
+app.use('/api/auth', authRoutes);
 
-const db = mysql.createPool({
-    host: process.env.DB_HOST,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    database: process.env.DB_NAME,
-    port: Number(process.env.DB_PORT),
-    waitForConnections: true,
-    connectionLimit: 10,
-
-    // Solo para desarrollo local
-    allowPublicKeyRetrieval: true
-});
-
-// Ruta para comprobar que el servidor funciona
+// Comprobar que el servidor funciona
 app.get('/api/health', (req, res) => {
     res.json({
         success: true,
@@ -31,16 +20,19 @@ app.get('/api/health', (req, res) => {
     });
 });
 
-// Ruta para comprobar la conexión con MySQL
+// Comprobar conexión con MySQL
 app.get('/api/db-test', async (req, res) => {
     try {
-        const [rows] = await db.query('SELECT DATABASE() AS database_name');
+        const [rows] = await db.query(
+            'SELECT DATABASE() AS database_name'
+        );
 
         res.json({
             success: true,
             message: 'Conexión con MySQL exitosa',
             database: rows[0].database_name
         });
+
     } catch (error) {
         console.error('Error de conexión:', error.message);
 
@@ -55,5 +47,7 @@ app.get('/api/db-test', async (req, res) => {
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, () => {
-    console.log(`TechSupport Cloud ejecutándose en http://localhost:${PORT}`);
+    console.log(
+        `TechSupport Cloud ejecutándose en http://localhost:${PORT}`
+    );
 });

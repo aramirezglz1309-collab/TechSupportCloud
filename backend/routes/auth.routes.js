@@ -1,0 +1,209 @@
+
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const db = require('../config/db');
+
+const router = express.Router();
+
+// REGISTRO DE USUARIOS
+router.post('/register', async (req, res) => {
+    try {
+        const { full_name, email, password } = req.body;
+
+        // Validar campos
+        if (!full_name || !email || !password) {
+            return res.status(400).json({
+                success: false,
+                message: 'Todos los campos son obligatorios'
+            });
+        }
+
+        const nombre = full_name.trim();
+        const correo = email.trim().toLowerCase();
+
+        if (nombre.length < 3 || nombre.length > 100) {
+            return res.status(400).json({
+                success: false,
+                message: 'El nombre debe tener entre 3 y 100 caracteres'
+            });
+        }
+
+        if (password.length < 8) {
+            return res.status(400).json({
+                success: false,
+                message: 'La contraseña debe tener al menos 8 caracteres'
+            });
+        }
+
+        if (password.length > 72) {
+            return res.status(400).json({
+                success: false,
+                message: 'La contraseña supera el límite permitido'
+            });
+        }
+
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+        if (!emailRegex.test(correo) || correo.length > 150) {
+            return res.status(400).json({
+                success: false,
+                message: 'El correo electrónico no es válido'
+            });
+        }
+
+        // Comprobar si el correo ya existe
+        const [existingUsers] = await db.query(
+            'SELECT id FROM users WHERE email = ?',
+            [correo]
+        );
+
+        if (existingUsers.length > 0) {
+            return res.status(409).json({
+                success: false,
+                message: 'Este correo electrónico ya está registrado'
+            });
+        }
+
+        // Obtener automáticamente el rol Usuario
+        const [roles] = await db.query(
+            'SELECT id FROM roles WHERE name = ?',
+            ['Usuario']
+        );
+
+        if (roles.length === 0) {
+            return res.status(500).json({
+                success: false,
+                message: 'No se encontró el rol de Usuario'
+            });
+        }
+
+        // Encriptar contraseña
+        const passwordHash = await bcrypt.hash(password, 12);
+
+        // Registrar usuario
+        const [result] = await db.query(
+            `INSERT INTO users
+            (role_id, full_name, email, password_hash, is_active)
+            VALUES (?, ?, ?, ?, ?)`,
+            [roles[0].id, nombre, correo, passwordHash, 1]
+        );
+
+        return res.status(201).json({
+            success: true,
+            message: 'Usuario registrado correctamente',
+            user: {
+                id: result.insertId,
+                full_name: nombre,
+                email: correo,
+                role: 'Usuario'
+            }
+        });
+
+    } catch (error) {
+        console.error('Error en registro:', error.message);
+
+        if (error.code === 'ER_DUP_ENTRY') {
+            return res.status(409).json({
+                success: false,
+                message: 'Este correo electrónico ya está registrado'
+            });
+        }
+
+        return res.status(500).json({
+            success: false,
+            message: 'Error interno al registrar usuario'
+        });
+    }
+});
+
+// INICIO DE SESIÓN
+router.post('/login', async (req, res) => {
+    try {
+        const { email, password } = req.body;
+
+        if (!email || !password) {
+            return res.status(400).json({
+                success: false,
+                message: 'Correo y contraseña son obligatorios'
+            });
+        }
+
+        const correo = email.trim().toLowerCase();
+
+        const [users] = await db.query(
+            `SELECT users.id, users.full_name, users.email,
+                    users.password_hash, users.is_active,
+                    roles.name AS role
+             FROM users
+             INNER JOIN roles ON users.role_id = roles.id
+             WHERE users.email = ?`,
+            [correo]
+        );
+
+        if (users.length === 0) {
+            return res.status(401).json({
+                success: false,
+                message: 'Credenciales incorrectas'
+            });
+        }
+
+        const user = users[0];
+
+        if (!user.is_active) {
+            return res.status(403).json({
+                success: false,
+                message: 'Esta cuenta está desactivada'
+            });
+        }
+
+        const passwordMatch = await bcrypt.compare(
+            password,
+            user.password_hash
+        );
+
+        if (!passwordMatch) {
+            return res.status(401).json({
+                success: false,
+                message: 'Credenciales incorrectas'
+            });
+        }
+
+        if (!process.env.JWT_SECRET) {
+            throw new Error('Falta configurar JWT_SECRET');
+        }
+
+        const token = jwt.sign(
+            {
+                id: user.id,
+                role: user.role
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: process.env.JWT_EXPIRES_IN || '1d'
+            }
+        );
+
+        return res.json({
+            success: true,
+            message: 'Inicio de sesión correcto',
+            token,
+            user: {
+                id: user.id,
+                full_name: user.full_name,
+                email: user.email,
+                role: user.role
+            }
+        });
+
+    } catch (error) {
+        console.error('Error en inicio de sesión:', error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Error interno al iniciar sesión'
+        });
+    }
+});
+
+module.exports = router;
