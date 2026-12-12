@@ -1,18 +1,35 @@
-
 const jwt = require('jsonwebtoken');
+const db = require('../config/db');
 
-// Verifica que el usuario presente un token válido
-function authenticateToken(req, res, next) {
+// Verifica la autenticacion del usuario
+async function authenticateToken(req, res, next) {
+
     const authHeader = req.headers.authorization;
-    const token = authHeader && authHeader.split(' ')[1];
 
-    if (!token) {
+    // Validar encabezado de autenticacion
+    if (!authHeader) {
         return res.status(401).json({
             success: false,
             message: 'No se proporcionó un token de autenticación'
         });
     }
 
+    const partes = authHeader.trim().split(/\s+/);
+
+    if (
+        partes.length !== 2 ||
+        partes[0].toLowerCase() !== 'bearer' ||
+        !partes[1]
+    ) {
+        return res.status(401).json({
+            success: false,
+            message: 'Formato de autenticación incorrecto'
+        });
+    }
+
+    const token = partes[1];
+
+    // Verificar configuracion del servidor
     if (!process.env.JWT_SECRET) {
         return res.status(500).json({
             success: false,
@@ -20,27 +37,101 @@ function authenticateToken(req, res, next) {
         });
     }
 
-    jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
-        if (error) {
-            return res.status(403).json({
+    let decoded;
+
+    // Verificar token JWT
+    try {
+        decoded = jwt.verify(
+            token,
+            process.env.JWT_SECRET,
+            { algorithms: ['HS256'] }
+        );
+
+        if (
+            !decoded ||
+            !Number.isInteger(decoded.id) ||
+            decoded.id <= 0
+        ) {
+            return res.status(401).json({
                 success: false,
-                message: 'Token inválido o expirado'
+                message: 'Token de autenticación inválido'
             });
         }
 
+    } catch (error) {
+        return res.status(401).json({
+            success: false,
+            message: 'Token inválido o expirado'
+        });
+    }
+
+    // Consultar informacion actual del usuario
+    try {
+        const [users] = await db.query(
+            `SELECT
+                users.id,
+                users.full_name,
+                users.email,
+                users.is_active,
+                roles.name AS role
+            FROM users
+            INNER JOIN roles ON users.role_id = roles.id
+            WHERE users.id = ?`,
+            [decoded.id]
+        );
+
+        if (users.length === 0) {
+            return res.status(401).json({
+                success: false,
+                message: 'El usuario no existe'
+            });
+        }
+
+        const user = users[0];
+
+        if (!user.is_active) {
+            return res.status(403).json({
+                success: false,
+                message: 'Esta cuenta está desactivada'
+            });
+        }
+
+        // Guardar informacion verificada del usuario
         req.user = {
-            id: decoded.id,
-            role: decoded.role
+            id: user.id,
+            full_name: user.full_name,
+            email: user.email,
+            role: user.role
         };
 
         next();
-    });
+
+    } catch (error) {
+        console.error(
+            'Error al verificar usuario:',
+            error.message
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: 'Error interno al verificar la sesión'
+        });
+    }
 }
 
-// Comprueba si el usuario tiene uno de los roles permitidos
+// Comprueba los permisos del usuario
 function authorizeRoles(...allowedRoles) {
+
     return (req, res, next) => {
-        if (!req.user || !allowedRoles.includes(req.user.role)) {
+
+        if (!req.user) {
+            return res.status(401).json({
+                success: false,
+                message: 'Autenticación requerida'
+            });
+        }
+
+        if (!allowedRoles.includes(req.user.role)) {
             return res.status(403).json({
                 success: false,
                 message: 'No tienes permisos para realizar esta acción'

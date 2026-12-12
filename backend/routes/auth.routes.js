@@ -1,18 +1,27 @@
-
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../config/db');
+const {
+    authenticateToken
+} = require('../middleware/auth.middleware');
 
 const router = express.Router();
 
 // REGISTRO DE USUARIOS
 router.post('/register', async (req, res) => {
     try {
-        const { full_name, email, password } = req.body;
+        const { full_name, email, password } = req.body || {};
 
         // Validar campos
-        if (!full_name || !email || !password) {
+        if (
+            typeof full_name !== 'string' ||
+            typeof email !== 'string' ||
+            typeof password !== 'string' ||
+            !full_name.trim() ||
+            !email.trim() ||
+            !password
+        ) {
             return res.status(400).json({
                 success: false,
                 message: 'Todos los campos son obligatorios'
@@ -36,7 +45,7 @@ router.post('/register', async (req, res) => {
             });
         }
 
-        if (password.length > 72) {
+        if (Buffer.byteLength(password, 'utf8') > 72) {
             return res.status(400).json({
                 success: false,
                 message: 'La contraseña supera el límite permitido'
@@ -78,7 +87,7 @@ router.post('/register', async (req, res) => {
             });
         }
 
-        // Encriptar contraseña
+        // Generar hash de la contraseña
         const passwordHash = await bcrypt.hash(password, 12);
 
         // Registrar usuario
@@ -120,9 +129,14 @@ router.post('/register', async (req, res) => {
 // INICIO DE SESIÓN
 router.post('/login', async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, password } = req.body || {};
 
-        if (!email || !password) {
+        if (
+            typeof email !== 'string' ||
+            typeof password !== 'string' ||
+            !email.trim() ||
+            !password
+        ) {
             return res.status(400).json({
                 success: false,
                 message: 'Correo y contraseña son obligatorios'
@@ -180,6 +194,7 @@ router.post('/login', async (req, res) => {
             },
             process.env.JWT_SECRET,
             {
+                algorithm: 'HS256',
                 expiresIn: process.env.JWT_EXPIRES_IN || '1d'
             }
         );
@@ -204,6 +219,21 @@ router.post('/login', async (req, res) => {
             message: 'Error interno al iniciar sesión'
         });
     }
+});
+
+// CONSULTAR USUARIO AUTENTICADO
+router.get('/me', authenticateToken, (req, res) => {
+    res.set('Cache-Control', 'no-store');
+
+    return res.status(200).json({
+        success: true,
+        user: {
+            id: req.user.id,
+            full_name: req.user.full_name,
+            email: req.user.email,
+            role: req.user.role
+        }
+    });
 });
 
 module.exports = router;
