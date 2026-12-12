@@ -1,18 +1,22 @@
+
 const express = require('express');
 const db = require('./config/db');
 const authRoutes = require('./routes/auth.routes');
+const {
+    authenticateToken
+} = require('./middleware/auth.middleware');
 
 require('dotenv').config();
 
 const app = express();
 
-// Middleware
+// Configuración general
 app.use(express.json());
 
 // Rutas de autenticación
 app.use('/api/auth', authRoutes);
 
-// Comprobar que el servidor funciona
+// Comprobar funcionamiento del servidor
 app.get('/api/health', (req, res) => {
     res.json({
         success: true,
@@ -41,6 +45,15 @@ app.get('/api/db-test', async (req, res) => {
             message: 'No se pudo conectar con MySQL'
         });
     }
+});
+
+// Ruta protegida para comprobar JWT
+app.get('/api/protected-test', authenticateToken, (req, res) => {
+    res.json({
+        success: true,
+        message: 'Autenticación correcta',
+        user: req.user
+    });
 });
 
 // Iniciar servidor
