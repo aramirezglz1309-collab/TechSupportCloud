@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>TechSupport Cloud | Panel principal</title>
+
+    <link rel="stylesheet" href="../dashboard.css">
+
+    <script src="../js/dashboard.js" defer></script>
+</head>
+
+<body>
+
+    <div class="dashboard" id="dashboard" hidden>
+
+        <aside class="sidebar">
+
+            <div class="logo">
+                TechSupport Cloud
+            </div>
+
+            <nav class="menu">
+
+                <a href="dashboard.html" class="activo">
+                    Inicio
+                </a>
+
+            </nav>
+
+            <button id="btnCerrarSesion" type="button">
+                Cerrar sesión
+            </button>
+
+        </aside>
+
+        <main class="contenido">
+
+            <header class="barra-superior">
+
+                <h2>Panel principal</h2>
+
+                <div class="usuario">
+
+                    <span id="nombreUsuario"></span>
+
+                    <span id="rolUsuario"></span>
+
+                </div>
+
+            </header>
+
+            <section class="area-trabajo">
+
+                <h1 id="bienvenida"></h1>
+
+                <p>
+                    Plataforma de gestión de soporte técnico.
+                </p>
+
+                <div id="contenidoPrincipal"></div>
+
+            </section>
+
+        </main>
+
+    </div>
+
+    <p id="estadoSesion" role="status">
+        Verificando sesión...
+    </p>
+
+</body>
+
+</html>

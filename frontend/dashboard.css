@@ -1,0 +1,216 @@
+/* CONFIGURACION GENERAL */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #F4F7FC;
+    color: #172554;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+/* CONTENEDOR PRINCIPAL */
+
+.dashboard {
+    display: flex;
+    min-height: 100vh;
+}
+
+/* MENU LATERAL */
+
+.sidebar {
+    width: 250px;
+    min-height: 100vh;
+    background: linear-gradient(135deg, #F58B27, #D96B12);
+    color: white;
+    padding: 25px 20px;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+}
+
+.logo {
+    font-size: 22px;
+    font-weight: bold;
+    padding-bottom: 25px;
+    border-bottom: 1px solid #ffffff40;
+}
+
+/* NAVEGACION */
+
+.menu {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 25px;
+    flex: 1;
+}
+
+.menu a {
+    display: block;
+    padding: 14px 16px;
+    color: white;
+    text-decoration: none;
+    border-radius: 8px;
+    font-size: 15px;
+    transition: 0.3s;
+}
+
+.menu a:hover,
+.menu a.activo {
+    background: #ffffff30;
+}
+
+/* CERRAR SESION */
+
+#btnCerrarSesion {
+    width: 100%;
+    padding: 14px;
+    border: 1px solid #ffffff60;
+    border-radius: 8px;
+    background: transparent;
+    color: white;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: 0.3s;
+}
+
+#btnCerrarSesion:hover {
+    background: #ffffff30;
+}
+
+/* CONTENIDO PRINCIPAL */
+
+.contenido {
+    flex: 1;
+    min-width: 0;
+}
+
+/* BARRA SUPERIOR */
+
+.barra-superior {
+    min-height: 80px;
+    background: white;
+    border-bottom: 1px solid #E2E8F0;
+    padding: 20px 30px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.barra-superior h2 {
+    font-size: 22px;
+}
+
+/* USUARIO AUTENTICADO */
+
+.usuario {
+    display: flex;
+    flex-direction: column;
+    text-align: right;
+    gap: 5px;
+    overflow-wrap: anywhere;
+}
+
+#nombreUsuario {
+    font-size: 15px;
+    font-weight: bold;
+}
+
+#rolUsuario {
+    font-size: 13px;
+    color: #64748B;
+}
+
+/* AREA DE TRABAJO */
+
+.area-trabajo {
+    padding: 35px 30px;
+}
+
+.area-trabajo h1 {
+    font-size: 30px;
+    margin-bottom: 12px;
+}
+
+.area-trabajo p {
+    font-size: 15px;
+    color: #64748B;
+    line-height: 1.6;
+}
+
+#contenidoPrincipal {
+    margin-top: 30px;
+}
+
+/* VERIFICACION DE SESION */
+
+#estadoSesion {
+    text-align: center;
+    padding: 40px 20px;
+    font-size: 16px;
+    color: #64748B;
+}
+
+/* ACCESIBILIDAD */
+
+a:focus-visible,
+button:focus-visible {
+    outline: 3px solid #172554;
+    outline-offset: 3px;
+}
+
+/* ADAPTACION A CELULARES */
+
+@media (max-width: 768px) {
+
+    .dashboard {
+        flex-direction: column;
+    }
+
+    .sidebar {
+        width: 100%;
+        min-height: auto;
+        padding: 20px;
+    }
+
+    .logo {
+        font-size: 20px;
+        padding-bottom: 15px;
+    }
+
+    .menu {
+        margin-top: 15px;
+        margin-bottom: 15px;
+    }
+
+    .barra-superior {
+        padding: 20px;
+        flex-wrap: wrap;
+    }
+
+    .barra-superior h2 {
+        font-size: 19px;
+    }
+
+    .usuario {
+        text-align: left;
+    }
+
+    .area-trabajo {
+        padding: 25px 20px;
+    }
+
+    .area-trabajo h1 {
+        font-size: 25px;
+    }
+}

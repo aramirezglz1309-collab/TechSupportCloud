@@ -1,0 +1,187 @@
+/* CONFIGURACION GENERAL */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #f4f7fc;
+    color: #172554;
+}
+
+/* CONTENEDOR PRINCIPAL */
+
+.contenedor {
+    display: flex;
+    min-height: 100vh;
+}
+
+/* PANEL IZQUIERDO */
+
+.panel-informacion {
+    width: 50%;
+    background: linear-gradient(135deg, #F58B27, #D96B12);
+    color: white;
+    padding: 50px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.logo {
+    font-size: 26px;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    color: white;
+}
+
+/* Ocultar el cuadro TS */
+
+.logo span {
+    display: none;
+}
+
+.mensaje {
+    max-width: 480px;
+}
+
+.mensaje h1 {
+    font-size: 42px;
+    margin-bottom: 20px;
+    line-height: 1.2;
+}
+
+.mensaje p {
+    font-size: 17px;
+    line-height: 1.7;
+    color: #fff1df;
+}
+
+.texto-inferior {
+    color: #ffead5;
+    font-size: 13px;
+}
+
+/* PANEL DERECHO */
+
+.panel-login {
+    width: 50%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 30px;
+}
+
+.formulario {
+    width: 100%;
+    max-width: 400px;
+}
+
+.formulario h2 {
+    font-size: 32px;
+    margin-bottom: 12px;
+}
+
+.subtitulo {
+    color: #64748b;
+    margin-bottom: 35px;
+}
+
+/* FORMULARIO */
+
+form {
+    display: flex;
+    flex-direction: column;
+}
+
+form label {
+    font-weight: bold;
+    margin-bottom: 9px;
+    font-size: 14px;
+}
+
+form input {
+    padding: 15px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    margin-bottom: 22px;
+    font-size: 14px;
+    outline: none;
+}
+
+form input:focus {
+    border-color: #F58B27;
+    box-shadow: 0 0 0 3px #F58B2720;
+}
+
+form button {
+    padding: 15px;
+    border: none;
+    border-radius: 8px;
+    background: #F58B27;
+    color: white;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: 0.3s;
+}
+
+form button:hover {
+    background: #D96B12;
+}
+
+#mensaje {
+    margin-top: 15px;
+    font-size: 14px;
+    color: #b45309;
+}
+
+.registro {
+    margin-top: 28px;
+    text-align: center;
+    font-size: 14px;
+    color: #64748b;
+}
+
+.registro a {
+    color: #F58B27;
+    font-weight: bold;
+    text-decoration: none;
+}
+
+/* ADAPTACION A CELULARES */
+
+@media (max-width: 768px) {
+
+    .contenedor {
+        flex-direction: column;
+    }
+
+    .panel-informacion {
+        width: 100%;
+        min-height: 280px;
+        padding: 30px;
+    }
+
+    .mensaje h1 {
+        font-size: 29px;
+        margin-top: 40px;
+    }
+
+    .mensaje p {
+        font-size: 14px;
+    }
+
+    .texto-inferior {
+        margin-top: 30px;
+    }
+
+    .panel-login {
+        width: 100%;
+        padding: 45px 25px;
+    }
+}

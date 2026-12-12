@@ -1,5 +1,5 @@
-
 const express = require('express');
+const path = require('path');
 const db = require('./config/db');
 const authRoutes = require('./routes/auth.routes');
 const {
@@ -12,6 +12,9 @@ const app = express();
 
 // Configuración general
 app.use(express.json());
+
+// Servir archivos del frontend
+app.use(express.static(path.join(__dirname, '../frontend')));
 
 // Rutas de autenticación
 app.use('/api/auth', authRoutes);
