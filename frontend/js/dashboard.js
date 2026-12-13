@@ -18,30 +18,14 @@ function cerrarSesion() {
 
 async function verificarSesion() {
     const token = localStorage.getItem('token');
-    const usuarioGuardado = localStorage.getItem('user');
 
-    if (!token || !usuarioGuardado) {
-        cerrarSesion();
-        return;
-    }
-
-    let usuario;
-
-    try {
-        usuario = JSON.parse(usuarioGuardado);
-
-        if (!usuario || !usuario.full_name || !usuario.role) {
-            cerrarSesion();
-            return;
-        }
-
-    } catch (error) {
+    if (!token) {
         cerrarSesion();
         return;
     }
 
     try {
-        const response = await fetch('/api/protected-test', {
+        const response = await fetch('/api/auth/me', {
             headers: {
                 Authorization: `Bearer ${token}`
             },
@@ -58,6 +42,30 @@ async function verificarSesion() {
                 'No fue posible verificar la sesión.';
             return;
         }
+
+        const data = await response.json();
+
+        if (
+            data.success !== true ||
+            !data.user ||
+            !Number.isInteger(data.user.id) ||
+            data.user.id <= 0 ||
+            typeof data.user.full_name !== 'string' ||
+            !data.user.full_name.trim() ||
+            typeof data.user.email !== 'string' ||
+            !data.user.email.trim() ||
+            typeof data.user.role !== 'string' ||
+            !data.user.role.trim()
+        ) {
+            cerrarSesion();
+            return;
+        }
+
+        const usuario = data.user;
+
+        // ACTUALIZAR INFORMACION LOCAL
+
+        localStorage.setItem('user', JSON.stringify(usuario));
 
         // MOSTRAR INFORMACION DEL USUARIO
 
@@ -76,7 +84,7 @@ async function verificarSesion() {
         console.error('Error al verificar sesión:', error);
 
         estadoSesion.textContent =
-            'No se pudo conectar con el servidor. Recarga la página.';
+            'No se pudo verificar la sesión. Recarga la página.';
     }
 }
 
