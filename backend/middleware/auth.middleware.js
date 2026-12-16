@@ -50,7 +50,9 @@ async function authenticateToken(req, res, next) {
         if (
             !decoded ||
             !Number.isInteger(decoded.id) ||
-            decoded.id <= 0
+            decoded.id <= 0 ||
+            typeof decoded.role !== 'string' ||
+            !decoded.role.trim()
         ) {
             return res.status(401).json({
                 success: false,
@@ -89,10 +91,19 @@ async function authenticateToken(req, res, next) {
 
         const user = users[0];
 
+        // Verificar estado de la cuenta
         if (!user.is_active) {
             return res.status(403).json({
                 success: false,
                 message: 'Esta cuenta está desactivada'
+            });
+        }
+
+        // Verificar cambios de rol
+        if (decoded.role !== user.role) {
+            return res.status(401).json({
+                success: false,
+                message: 'Tus permisos han cambiado. Inicia sesión nuevamente.'
             });
         }
 
