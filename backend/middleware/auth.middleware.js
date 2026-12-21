@@ -60,6 +60,17 @@ async function authenticateToken(req, res, next) {
             });
         }
 
+        // Validar version de sesion del JWT
+        if (
+            !Number.isSafeInteger(decoded.token_version) ||
+            decoded.token_version <= 0
+        ) {
+            return res.status(401).json({
+                success: false,
+                message: 'Sesión desactualizada. Inicia sesión nuevamente.'
+            });
+        }
+
     } catch (error) {
         return res.status(401).json({
             success: false,
@@ -75,6 +86,7 @@ async function authenticateToken(req, res, next) {
                 users.full_name,
                 users.email,
                 users.is_active,
+                users.token_version,
                 roles.name AS role
             FROM users
             INNER JOIN roles ON users.role_id = roles.id
@@ -104,6 +116,14 @@ async function authenticateToken(req, res, next) {
             return res.status(401).json({
                 success: false,
                 message: 'Tus permisos han cambiado. Inicia sesión nuevamente.'
+            });
+        }
+
+        // Verificar version actual de la sesion
+        if (decoded.token_version !== user.token_version) {
+            return res.status(401).json({
+                success: false,
+                message: 'Tu sesión ha sido invalidada. Inicia sesión nuevamente.'
             });
         }
 

@@ -148,6 +148,7 @@ router.post('/login', async (req, res) => {
         const [users] = await db.query(
             `SELECT users.id, users.full_name, users.email,
                     users.password_hash, users.is_active,
+                    users.token_version,
                     roles.name AS role
              FROM users
              INNER JOIN roles ON users.role_id = roles.id
@@ -187,10 +188,20 @@ router.post('/login', async (req, res) => {
             throw new Error('Falta configurar JWT_SECRET');
         }
 
+        // Validar version de sesion
+        if (
+            !Number.isSafeInteger(user.token_version) ||
+            user.token_version <= 0
+        ) {
+            throw new Error('Version de sesion invalida');
+        }
+
+        // Generar JWT con version de sesion
         const token = jwt.sign(
             {
                 id: user.id,
-                role: user.role
+                role: user.role,
+                token_version: user.token_version
             },
             process.env.JWT_SECRET,
             {
