@@ -2,6 +2,7 @@ const express = require('express');
 const path = require('path');
 const db = require('./config/db');
 const authRoutes = require('./routes/auth.routes');
+const usersRoutes = require('./routes/users.routes');
 const {
     authenticateToken
 } = require('./middleware/auth.middleware');
@@ -18,6 +19,9 @@ app.use(express.static(path.join(__dirname, '../frontend')));
 
 // Rutas de autenticación
 app.use('/api/auth', authRoutes);
+
+// Rutas de administración de usuarios
+app.use('/api/users', usersRoutes);
 
 // Comprobar funcionamiento del servidor
 app.get('/api/health', (req, res) => {
