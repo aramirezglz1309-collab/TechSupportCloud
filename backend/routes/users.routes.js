@@ -204,4 +204,395 @@ router.get('/', async (req, res) => {
     }
 });
 
+// LISTAR ROLES DISPONIBLES
+router.get('/roles', async (req, res) => {
+    try {
+
+        const [roles] = await db.query(
+            `SELECT
+                id,
+                name,
+                description
+             FROM roles
+             ORDER BY id ASC`
+        );
+
+        return res.status(200).json({
+            success: true,
+            roles
+        });
+
+    } catch (error) {
+        console.error(
+            'Error al consultar roles:',
+            error.message
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: 'Error interno al consultar roles'
+        });
+    }
+});
+
+// CONSULTAR UN USUARIO
+router.get('/:id', async (req, res) => {
+    const { id } = req.params;
+    if (!esEnteroPositivo(id) || Number(id) > 2147483647) {
+        return res.status(400).json({ success:false, message:'Identificador inválido' });
+    }
+    const [[user]] = await db.query(
+        `SELECT u.id, u.full_name, u.email, u.role_id, r.name AS role, u.is_active, u.created_at
+         FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=?`, [Number(id)]);
+    if (!user) return res.status(404).json({success:false, message:'Usuario inexistente'});
+    res.json({success:true, user});
+});
+
+router.patch('/:id/role', (req, res) => actualizarUsuario(req, res, 'role_id'));
+router.patch('/:id/status', (req, res) => actualizarUsuario(req, res, 'is_active'));
+
+async function actualizarUsuario(req, res, campo) {
+    const estado = campo === 'is_active';
+
+    const { id } = req.params;
+
+    // Validar identificador del usuario
+    if (
+        !esEnteroPositivo(id) ||
+        Number(id) > 2147483647
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: 'El identificador del usuario no es válido'
+        });
+    }
+
+    const body = req.body;
+
+    // Validar estructura del cuerpo de la solicitud
+    if (
+        !body ||
+        typeof body !== 'object' ||
+        Array.isArray(body) ||
+        Object.keys(body).length !== 1 ||
+        !Object.hasOwn(body, campo)
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: 'La solicitud debe contener únicamente ' + campo
+        });
+    }
+
+    const { role_id } = body;
+
+    // Validar identificador del nuevo rol
+    if (
+        estado ? ![0, 1].includes(body.is_active) :
+        !Number.isSafeInteger(role_id) ||
+        role_id <= 0 ||
+        role_id > 2147483647
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: estado ? 'is_active debe ser 0 o 1' : 'El identificador del rol no es válido'
+        });
+    }
+
+    // Verificar contexto interno de autenticacion
+    if (
+        !req.auth ||
+        !req.user ||
+        req.auth.id !== req.user.id ||
+        req.auth.role !== 'Administrador' ||
+        !Number.isSafeInteger(req.auth.token_version) ||
+        req.auth.token_version <= 0
+    ) {
+        return res.status(401).json({
+            success: false,
+            message: 'Contexto de autenticación inválido'
+        });
+    }
+
+    const usuarioId = Number(id);
+
+    let conexion;
+    let transaccionActiva = false;
+
+    // Cancelar una operacion administrativa
+    async function cancelarOperacion(status, message) {
+
+        await conexion.rollback();
+
+        transaccionActiva = false;
+
+        return res.status(status).json({
+            success: false,
+            message
+        });
+    }
+
+    try {
+
+        // Obtener una conexion exclusiva del pool
+        conexion = await db.getConnection();
+
+        // Iniciar transaccion
+        await conexion.beginTransaction();
+
+        transaccionActiva = true;
+
+        // Bloqueo comun para operaciones administrativas
+        // que puedan afectar a los administradores activos
+        const [rolesAdministrador] = await conexion.query(
+            `SELECT id
+             FROM roles
+             WHERE name = ?
+             FOR UPDATE`,
+            ['Administrador']
+        );
+
+        if (rolesAdministrador.length !== 1) {
+            throw new Error(
+                'No se encontró el rol Administrador'
+            );
+        }
+
+        const administradorRoleId = rolesAdministrador[0].id;
+
+        // Revalidar al administrador solicitante
+        const [solicitantes] = await conexion.query(
+            `SELECT
+                id,
+                role_id,
+                is_active,
+                token_version
+             FROM users
+             WHERE id = ?
+             FOR UPDATE`,
+            [req.auth.id]
+        );
+
+        if (solicitantes.length === 0) {
+            return await cancelarOperacion(
+                401,
+                'El usuario solicitante no existe'
+            );
+        }
+
+        const solicitante = solicitantes[0];
+
+        // Comprobar que la cuenta sigue activa
+        if (solicitante.is_active !== 1) {
+            return await cancelarOperacion(
+                403,
+                'Esta cuenta está desactivada'
+            );
+        }
+
+        // Comprobar que conserva permisos administrativos
+        if (solicitante.role_id !== administradorRoleId) {
+            return await cancelarOperacion(
+                401,
+                'Tus permisos han cambiado. Inicia sesión nuevamente.'
+            );
+        }
+
+        // Comprobar que la sesion sigue siendo valida
+        if (
+            solicitante.token_version !==
+            req.auth.token_version
+        ) {
+            return await cancelarOperacion(
+                401,
+                'Tu sesión ha sido invalidada. Inicia sesión nuevamente.'
+            );
+        }
+
+        // Consultar y bloquear al usuario objetivo
+        const [usuarios] = await conexion.query(
+            `SELECT
+                id,
+                full_name,
+                email,
+                role_id,
+                is_active,
+                token_version
+             FROM users
+             WHERE id = ?
+             FOR UPDATE`,
+            [usuarioId]
+        );
+
+        if (usuarios.length === 0) {
+            return await cancelarOperacion(
+                404,
+                'El usuario no existe'
+            );
+        }
+
+        const usuario = usuarios[0];
+
+        // Consultar el rol solicitado
+        const [roles] = await conexion.query(
+            `SELECT
+                id,
+                name
+             FROM roles
+             WHERE id = ?
+             FOR SHARE`,
+            [estado ? usuario.role_id : role_id]
+        );
+
+        if (roles.length === 0) {
+            return await cancelarOperacion(
+                404,
+                'El rol solicitado no existe'
+            );
+        }
+
+        const nuevoRol = roles[0];
+
+        // Construir respuesta sin informacion sensible
+        const usuarioRespuesta = {
+            id: usuario.id,
+            full_name: usuario.full_name,
+            email: usuario.email,
+            role_id: nuevoRol.id,
+            role: nuevoRol.name,
+            is_active: estado ? body.is_active : usuario.is_active
+        };
+
+        // Evitar cambios innecesarios
+        if (usuario[campo] === body[campo]) {
+
+            await conexion.commit();
+
+            transaccionActiva = false;
+
+            return res.status(200).json({
+                success: true,
+                message: 'El usuario ya tiene el valor solicitado',
+                changed: false,
+                user: usuarioRespuesta
+            });
+        }
+
+        // Proteger al ultimo administrador activo
+        if (
+            usuario.role_id === administradorRoleId &&
+            usuario.is_active === 1 &&
+            (estado || nuevoRol.id !== administradorRoleId)
+        ) {
+
+            const [administradoresRestantes] =
+                await conexion.query(
+                    `SELECT id
+                     FROM users
+                     WHERE role_id = ?
+                       AND is_active = 1
+                       AND id <> ?
+                     FOR UPDATE`,
+                    [
+                        administradorRoleId,
+                        usuarioId
+                    ]
+                );
+
+            if (administradoresRestantes.length === 0) {
+                return await cancelarOperacion(
+                    409,
+                    'Debe quedar al menos un administrador activo'
+                );
+            }
+        }
+
+        // Verificar que la version puede incrementarse
+        // sin exceder el limite de INT UNSIGNED
+        if (
+            !Number.isSafeInteger(usuario.token_version) ||
+            usuario.token_version <= 0 ||
+            usuario.token_version >= 4294967295
+        ) {
+            throw new Error(
+                'La versión de sesión no puede incrementarse'
+            );
+        }
+
+        // Campo definido por la ruta. Invalidar sesiones anteriores.
+        const [resultado] = await conexion.query(
+            `UPDATE users
+             SET
+                ${campo} = ?,
+                token_version = token_version + 1
+             WHERE id = ?`,
+            [
+                body[campo],
+                usuarioId
+            ]
+        );
+
+        // Confirmar que se actualizo exactamente un usuario
+        if (resultado.affectedRows !== 1) {
+            throw new Error(
+                'No se pudo actualizar exactamente un usuario'
+            );
+        }
+
+        // Confirmar transaccion
+        await conexion.commit();
+
+        transaccionActiva = false;
+
+        return res.status(200).json({
+            success: true,
+            message: estado ? 'Estado actualizado correctamente' : 'Rol actualizado correctamente',
+            changed: true,
+            user: usuarioRespuesta
+        });
+
+    } catch (error) {
+
+        // Revertir cambios ante cualquier error
+        if (conexion && transaccionActiva) {
+
+            try {
+
+                await conexion.rollback();
+
+                transaccionActiva = false;
+
+            } catch (rollbackError) {
+
+                console.error(
+                    'Error al revertir cambio de usuario:',
+                    rollbackError.message
+                );
+
+                // Descartar conexion si no se pudo revertir
+                conexion.destroy();
+
+                conexion = null;
+                transaccionActiva = false;
+            }
+        }
+
+        console.error(
+            'Error al actualizar usuario:',
+            error.message
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: 'Error interno al actualizar el usuario'
+        });
+
+    } finally {
+
+        // Devolver la conexion al pool
+        if (conexion) {
+            conexion.release();
+        }
+    }
+}
+
 module.exports = router;

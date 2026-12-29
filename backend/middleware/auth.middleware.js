@@ -135,6 +135,14 @@ async function authenticateToken(req, res, next) {
             role: user.role
         };
 
+        // Guardar contexto interno de autenticacion
+        // para revalidaciones dentro de transacciones
+        req.auth = Object.freeze({
+            id: decoded.id,
+            role: decoded.role,
+            token_version: decoded.token_version
+        });
+
         next();
 
     } catch (error) {

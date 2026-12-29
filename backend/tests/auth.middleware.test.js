@@ -111,7 +111,7 @@ test('Acepta JWT con version correcta', async () => {
 // PRUEBA 2: TOKEN SIN VERSION
 test('Rechaza JWT sin token_version', async () => {
 
-    const { res, next } = await probarAutenticacion(
+    const { req, res, next } = await probarAutenticacion(
         {
             id: 1,
             role: 'Administrador'
@@ -123,12 +123,15 @@ test('Rechaza JWT sin token_version', async () => {
     assert.equal(res.body.success, false);
     assert.equal(next.mock.callCount(), 0);
     assert.equal(dbMock.query.mock.callCount(), 0);
+
+    assert.equal(req.user, undefined);
+    assert.equal(req.auth, undefined);
 });
 
 // PRUEBA 3: VERSION DIFERENTE
 test('Rechaza JWT con version desactualizada', async () => {
 
-    const { res, next } = await probarAutenticacion(
+    const { req, res, next } = await probarAutenticacion(
         {
             id: 1,
             role: 'Administrador',
@@ -144,12 +147,15 @@ test('Rechaza JWT con version desactualizada', async () => {
     assert.equal(res.body.success, false);
     assert.equal(next.mock.callCount(), 0);
     assert.equal(dbMock.query.mock.callCount(), 1);
+
+    assert.equal(req.user, undefined);
+    assert.equal(req.auth, undefined);
 });
 
 // PRUEBA 4: VERSION INVALIDA
 test('Rechaza JWT con version invalida', async () => {
 
-    const { res, next } = await probarAutenticacion(
+    const { req, res, next } = await probarAutenticacion(
         {
             id: 1,
             role: 'Administrador',
@@ -162,12 +168,15 @@ test('Rechaza JWT con version invalida', async () => {
     assert.equal(res.body.success, false);
     assert.equal(next.mock.callCount(), 0);
     assert.equal(dbMock.query.mock.callCount(), 0);
+
+    assert.equal(req.user, undefined);
+    assert.equal(req.auth, undefined);
 });
 
 // PRUEBA 5: ROL DESACTUALIZADO
 test('Rechaza JWT cuando cambia el rol', async () => {
 
-    const { res, next } = await probarAutenticacion(
+    const { req, res, next } = await probarAutenticacion(
         {
             id: 1,
             role: 'Administrador',
@@ -182,12 +191,15 @@ test('Rechaza JWT cuando cambia el rol', async () => {
     assert.equal(res.statusCode, 401);
     assert.equal(res.body.success, false);
     assert.equal(next.mock.callCount(), 0);
+
+    assert.equal(req.user, undefined);
+    assert.equal(req.auth, undefined);
 });
 
 // PRUEBA 6: CUENTA DESACTIVADA
 test('Rechaza acceso de cuenta desactivada', async () => {
 
-    const { res, next } = await probarAutenticacion(
+    const { req, res, next } = await probarAutenticacion(
         {
             id: 1,
             role: 'Administrador',
@@ -202,6 +214,9 @@ test('Rechaza acceso de cuenta desactivada', async () => {
     assert.equal(res.statusCode, 403);
     assert.equal(res.body.success, false);
     assert.equal(next.mock.callCount(), 0);
+
+    assert.equal(req.user, undefined);
+    assert.equal(req.auth, undefined);
 });
 
 // PRUEBA 7: PERMISOS INSUFICIENTES
@@ -224,4 +239,169 @@ test('Rechaza usuario sin permisos suficientes', () => {
     assert.equal(res.statusCode, 403);
     assert.equal(res.body.success, false);
     assert.equal(next.mock.callCount(), 0);
+});
+
+// PRUEBA 8: CONTEXTO INTERNO DE AUTENTICACION
+test('Genera contexto interno de autenticacion verificado', async () => {
+
+    const { req, res, next } = await probarAutenticacion(
+        {
+            id: 1,
+            role: 'Administrador',
+            token_version: 5
+        },
+        {
+            ...usuarioSimulado,
+            token_version: 5
+        }
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(next.mock.callCount(), 1);
+
+    assert.deepEqual(
+        req.auth,
+        {
+            id: 1,
+            role: 'Administrador',
+            token_version: 5
+        }
+    );
+
+    assert.equal(dbMock.query.mock.callCount(), 1);
+
+    assert.equal(res.body, null);
+});
+
+// PRUEBA 9: INMUTABILIDAD DEL CONTEXTO
+test('Protege el contexto interno contra modificaciones', async () => {
+
+    const { req, res, next } = await probarAutenticacion(
+        {
+            id: 1,
+            role: 'Administrador',
+            token_version: 1
+        },
+        usuarioSimulado
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(next.mock.callCount(), 1);
+
+    assert.equal(
+        Object.isFrozen(req.auth),
+        true
+    );
+
+    // Intentar modificar el identificador
+    assert.equal(
+        Reflect.set(req.auth, 'id', 99),
+        false
+    );
+
+    // Intentar modificar el rol
+    assert.equal(
+        Reflect.set(req.auth, 'role', 'Usuario'),
+        false
+    );
+
+    // Intentar modificar la version
+    assert.equal(
+        Reflect.set(req.auth, 'token_version', 999),
+        false
+    );
+
+    // Intentar agregar una propiedad
+    assert.equal(
+        Reflect.set(req.auth, 'extra', true),
+        false
+    );
+
+    // Intentar eliminar una propiedad
+    assert.equal(
+        Reflect.deleteProperty(req.auth, 'role'),
+        false
+    );
+
+    // Confirmar que los datos permanecen intactos
+    assert.deepEqual(
+        req.auth,
+        {
+            id: 1,
+            role: 'Administrador',
+            token_version: 1
+        }
+    );
+});
+
+// PRUEBA 10: SEPARACION DE INFORMACION
+test('Mantiene separado el contexto interno de los datos del usuario', async () => {
+
+    const { req, res, next } = await probarAutenticacion(
+        {
+            id: 1,
+            role: 'Administrador',
+            token_version: 1
+        },
+        usuarioSimulado
+    );
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(next.mock.callCount(), 1);
+
+    // Verificar estructura original de req.user
+    assert.deepEqual(
+        req.user,
+        {
+            id: 1,
+            full_name: 'Usuario de prueba',
+            email: 'test@example.com',
+            role: 'Administrador'
+        }
+    );
+
+    // Verificar estructura interna de req.auth
+    assert.deepEqual(
+        req.auth,
+        {
+            id: 1,
+            role: 'Administrador',
+            token_version: 1
+        }
+    );
+
+    // Confirmar que son objetos independientes
+    assert.notEqual(req.user, req.auth);
+
+    // Confirmar que req.user no contiene datos internos
+    assert.equal(
+        Object.hasOwn(req.user, 'token_version'),
+        false
+    );
+
+    assert.equal(
+        Object.hasOwn(req.user, 'password_hash'),
+        false
+    );
+
+    assert.equal(
+        Object.hasOwn(req.user, 'auth'),
+        false
+    );
+
+    // Confirmar que req.auth no contiene datos personales
+    assert.equal(
+        Object.hasOwn(req.auth, 'full_name'),
+        false
+    );
+
+    assert.equal(
+        Object.hasOwn(req.auth, 'email'),
+        false
+    );
+
+    assert.equal(
+        Object.hasOwn(req.auth, 'password_hash'),
+        false
+    );
 });

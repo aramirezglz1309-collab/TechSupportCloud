@@ -162,6 +162,35 @@ body {
 }
 
 /* ACCESIBILIDAD */
+.contenido, #contenidoPrincipal * { min-width: 0; }
+#contenidoPrincipal { overflow-wrap: anywhere; }
+#contenidoPrincipal article, #contenidoPrincipal form, .acciones {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 16px 0;
+}
+#contenidoPrincipal article {
+    background: white;
+    padding: 18px;
+    border-radius: 12px;
+    border: 1px solid #dce4ef;
+}
+#contenidoPrincipal article > div:first-child { flex: 1 1 240px; }
+#contenidoPrincipal :is(input, select, textarea, button) {
+    padding: 10px 14px;
+    font: inherit;
+    border: 1px solid #bccada;
+    border-radius: 8px;
+    color: #172554;
+    max-width: 100%;
+}
+#contenidoPrincipal textarea { width: 100%; min-height: 95px; }
+#contenidoPrincipal button { background: #172554; color: white; cursor: pointer; }
+#contenidoPrincipal button:is(:hover, [aria-current=true]) { background: #ac4e06; }
+#contenidoPrincipal [role=status] { color: #963e09; }
+.texto-crm { white-space: pre-wrap; margin: 10px 0; }
 
 a:focus-visible,
 button:focus-visible {

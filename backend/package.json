@@ -4,7 +4,9 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "test:mysql": "node --test checks/mysql.js",
+    "test:all": "node --test tests/*.test.js checks/mysql.js"
   },
   "keywords": [],
   "author": "",

@@ -79,6 +79,7 @@ async function verificarSesion() {
 
         estadoSesion.hidden = true;
         dashboard.hidden = false;
+        iniciarCRM(usuario);
 
     } catch (error) {
         console.error('Error al verificar sesión:', error);

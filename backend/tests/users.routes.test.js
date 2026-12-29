@@ -25,6 +25,136 @@ require.cache[dbPath] = {
 // Importar el modulo real de usuarios
 const usersRoutes = require('../routes/users.routes');
 
+function transaccion(op = {}) {
+    const eventos = [];
+    const actor = { ...administrador, role_id: 1, ...op.actor };
+    const objetivo = { ...usuariosSimulados[1], token_version: 2, ...op.target };
+    const filas = [[{ id: 1 }], [actor], op.missing ? [] : [objetivo],
+        op.last ? [] : [{id:9}]];
+    dbMock.getConnection = async () => {
+        if (op.connect) throw Error('privado');
+        return {
+            beginTransaction() { eventos.push('begin'); },
+            async query(sql, args) {
+                if (/UPDATE users/.test(sql)) {
+                    eventos.push([sql, args]);
+                    if (op.update) throw Error('privado');
+                    return [{ affectedRows: op.rows ?? 1 }];
+                }
+                eventos.push(sql.trim().replace(/\s+/g, ' '));
+                if (sql.includes('FOR SHARE')) {
+                    return [op.noRole ? [] : rolesSimulados.filter(role => role.id === args[0])];
+                }
+                return [filas.shift()];
+            },
+            commit() { eventos.push('commit'); if (op.commit) throw Error('privado'); },
+            rollback() { eventos.push('rollback'); if (op.rollback) throw Error('privado'); },
+            release() { eventos.push('release'); },
+            destroy() { eventos.push('destroy'); }
+        };
+    };
+    return eventos;
+}
+
+async function cambiar(status, id = 2, body = { role_id: 3 }, token = generarToken(), campo = 'role') {
+    const r = await fetch(baseURL + '/api/users/' + id + '/' + campo, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify(body)
+    });
+    const data = await r.json();
+    assert.equal(r.status, status, data.message);
+    assert.doesNotMatch(JSON.stringify(data), /token_version|password_hash|privado/);
+    return data;
+}
+
+const propio = { id: 1, role_id: 1 };
+
+test('Estado estricto y protección del último administrador', async () => {
+    for (const v of [false, null, '1', -1, 2]) await cambiar(400,2,{is_active:v},undefined,'status');
+    const e = transaccion({target:propio,last:true});
+    await cambiar(409,1,{is_active:0},undefined,'status');
+    assert.deepEqual(e.slice(-2), ['rollback','release']);
+});
+test('Activar y desactivar invalidan sesiones solo al cambiar', async () => {
+    for (const v of [0,1]) {
+        const e = transaccion({target:{is_active:1-v}});
+        await cambiar(200,2,{is_active:v},undefined,'status');
+        assert.match(e[5][0], /is_active = \?,\s+token_version = token_version \+ 1/);
+        assert.deepEqual(e[5][1],[v,2]);
+        transaccion({target:{is_active:v}});
+        assert.equal((await cambiar(200,2,{is_active:v},undefined,'status')).changed,false);
+    }
+});
+test('Rol efectivo incrementa versión una vez', async () => {
+    const e = transaccion();
+    assert.equal((await cambiar(200)).changed, true);
+    assert.match(e[1], /FROM roles WHERE name = \? FOR UPDATE/);
+    assert.match(e[5][0], /token_version = token_version \+ 1/);
+    assert.deepEqual(e[5][1], [3, 2]);
+    assert.deepEqual(e.slice(-2), ['commit','release']);
+});
+test('Rol idéntico evita UPDATE', async () => {
+    const e = transaccion({ target: { role_id: 3 } });
+    assert.equal((await cambiar(200)).changed, false);
+    assert.ok(!e.some(Array.isArray));
+});
+test('Conserva último administrador', async () => {
+    const e = transaccion({ target: propio, last: true });
+    await cambiar(409, 1);
+    assert.deepEqual(e.slice(-2), ['rollback','release']);
+});
+test('Cambio propio con otro administrador', async () => {
+    transaccion({ target: propio });
+    await cambiar(200, 1);
+});
+test('Rol en cuenta inactiva', async () => {
+    transaccion({ target: { is_active: 0 } });
+    assert.equal((await cambiar(200)).user.is_active, 0);
+});
+test('Objetivo o rol inexistente', async () => {
+    for (const op of [{ missing:true }, { noRole:true }]) {
+        transaccion(op);
+        await cambiar(404);
+    }
+});
+test('Rol valida parámetros y JSON', async () => {
+    for (const id of ['01',0,'2x',2147483648]) await cambiar(400,id);
+    for (const b of [[],{}, { role_id:'3' }, { role_id:0 }, { role_id:3,id:2 }]) await cambiar(400,2,b);
+});
+test('Rol requiere administrador autenticado', async () => {
+    await cambiar(401,2,undefined,'invalido');
+    const u = { ...administrador, role:'Tecnico' };
+    configurarDB({ usuario:u });
+    await cambiar(403,2,undefined,generarToken(u));
+});
+test('Revalidación transaccional', async () => {
+    for (const actor of [{role_id:2},{is_active:0},{token_version:2}]) {
+        transaccion({ actor });
+        await cambiar(actor.is_active === 0 ? 403 : 401);
+    }
+});
+test('Fallo de conexión o escritura', async () => {
+    transaccion({connect:true});
+    await cambiar(500);
+    const e = transaccion({update:true});
+    await cambiar(500);
+    assert.deepEqual(e.slice(-2), ['rollback','release']);
+});
+test('Desbordamiento o actualización vacía', async () => {
+    for (const op of [{target:{token_version:4294967295}},{rows:0}]) {
+        const e = transaccion(op);
+        await cambiar(500);
+        assert.ok(e.includes('rollback'));
+    }
+});
+test('COMMIT fallido revierte o descarta conexión', async () => {
+    for (const rollback of [true,false]) {
+        const e = transaccion({commit:true,rollback});
+        await cambiar(500);
+        assert.deepEqual(e.slice(-3), ['commit','rollback',rollback?'destroy':'release']);
+    }
+});
+
 // Usuario administrador simulado
 const administrador = {
     id: 1,
@@ -66,6 +196,25 @@ const usuariosSimulados = [
     }
 ];
 
+// Catalogo simulado de roles
+const rolesSimulados = [
+    {
+        id: 1,
+        name: 'Administrador',
+        description: 'Gestiona y supervisa el sistema'
+    },
+    {
+        id: 2,
+        name: 'Tecnico',
+        description: 'Atiende y resuelve incidencias'
+    },
+    {
+        id: 3,
+        name: 'Usuario',
+        description: 'Registra y consulta incidencias'
+    }
+];
+
 let servidor;
 let baseURL;
 
@@ -90,7 +239,9 @@ function configurarDB({
     usuario = administrador,
     registros = usuariosSimulados,
     total = registros.length,
-    errorListado = false
+    errorListado = false,
+    roles = rolesSimulados,
+    errorRoles = false
 } = {}) {
 
     dbMock.query.mock.mockImplementation(
@@ -108,6 +259,22 @@ function configurarDB({
                 assert.deepEqual(parametros, [usuario.id]);
 
                 return [[usuario]];
+            }
+
+            // Consulta del catalogo de roles
+            if (
+                consulta ===
+                'SELECT id, name, description FROM roles ORDER BY id ASC'
+            ) {
+                assert.deepEqual(parametros, []);
+
+                if (errorRoles) {
+                    throw new Error(
+                        'Error simulado de MySQL al consultar roles'
+                    );
+                }
+
+                return [roles];
             }
 
             // Consulta de conteo
@@ -536,6 +703,242 @@ test('Controla errores de MySQL durante el listado', async () => {
     assert.equal(
         resultado.body.message,
         'Error interno al consultar usuarios'
+    );
+
+    assert.equal(dbMock.query.mock.callCount(), 2);
+});
+
+// PRUEBA 13: LISTADO DE ROLES COMO ADMINISTRADOR
+test('Permite consultar roles al administrador', async () => {
+
+    const resultado = await solicitar('/roles');
+
+    assert.equal(resultado.status, 200);
+
+    assert.equal(
+        resultado.headers.get('cache-control'),
+        'no-store'
+    );
+
+    assert.deepEqual(
+        resultado.body,
+        {
+            success: true,
+            roles: rolesSimulados
+        }
+    );
+
+    assert.deepEqual(
+        resultado.body.roles.map(r => r.id),
+        [1, 2, 3]
+    );
+
+    for (const rol of resultado.body.roles) {
+
+        assert.deepEqual(
+            Object.keys(rol).sort(),
+            ['description', 'id', 'name']
+        );
+    }
+
+    const llamadas = dbMock.query.mock.calls;
+
+    assert.equal(llamadas.length, 2);
+
+    assert.equal(
+        llamadas[1].arguments[0]
+            .replace(/\s+/g, ' ')
+            .trim(),
+        'SELECT id, name, description FROM roles ORDER BY id ASC'
+    );
+
+    assert.deepEqual(
+        llamadas[1].arguments[1] ?? [],
+        []
+    );
+});
+
+// PRUEBA 14: TECNICO AUTENTICADO
+test('Rechaza consulta de roles de un tecnico', async () => {
+
+    const tecnico = {
+        ...administrador,
+        id: 2,
+        role: 'Tecnico'
+    };
+
+    configurarDB({
+        usuario: tecnico
+    });
+
+    const resultado = await solicitar(
+        '/roles',
+        generarToken(tecnico)
+    );
+
+    assert.equal(resultado.status, 403);
+    assert.equal(resultado.body.success, false);
+
+    assert.equal(
+        Object.hasOwn(resultado.body, 'roles'),
+        false
+    );
+
+    assert.equal(dbMock.query.mock.callCount(), 1);
+});
+
+// PRUEBA 15: USUARIO AUTENTICADO
+test('Rechaza consulta de roles de un usuario', async () => {
+
+    const usuario = {
+        ...administrador,
+        id: 3,
+        role: 'Usuario'
+    };
+
+    configurarDB({
+        usuario
+    });
+
+    const resultado = await solicitar(
+        '/roles',
+        generarToken(usuario)
+    );
+
+    assert.equal(resultado.status, 403);
+    assert.equal(resultado.body.success, false);
+
+    assert.equal(
+        Object.hasOwn(resultado.body, 'roles'),
+        false
+    );
+
+    assert.equal(dbMock.query.mock.callCount(), 1);
+});
+
+// PRUEBA 16: ADMINISTRADOR DESACTIVADO
+test('Rechaza consulta de roles de administrador desactivado', async () => {
+
+    configurarDB({
+        usuario: {
+            ...administrador,
+            is_active: 0
+        }
+    });
+
+    const resultado = await solicitar('/roles');
+
+    assert.equal(resultado.status, 403);
+    assert.equal(resultado.body.success, false);
+
+    assert.equal(
+        Object.hasOwn(resultado.body, 'roles'),
+        false
+    );
+
+    assert.equal(dbMock.query.mock.callCount(), 1);
+});
+
+// PRUEBA 17: SESION INVALIDADA
+test('Rechaza consulta de roles con sesion invalidada', async () => {
+
+    configurarDB({
+        usuario: {
+            ...administrador,
+            token_version: 2
+        }
+    });
+
+    const resultado = await solicitar('/roles');
+
+    assert.equal(resultado.status, 401);
+    assert.equal(resultado.body.success, false);
+
+    assert.equal(
+        Object.hasOwn(resultado.body, 'roles'),
+        false
+    );
+
+    assert.equal(dbMock.query.mock.callCount(), 1);
+});
+
+// PRUEBA 18: SOLICITUD SIN TOKEN
+test('Rechaza consulta de roles sin token', async () => {
+
+    const resultado = await solicitar(
+        '/roles',
+        null
+    );
+
+    assert.equal(resultado.status, 401);
+    assert.equal(resultado.body.success, false);
+
+    assert.equal(
+        Object.hasOwn(resultado.body, 'roles'),
+        false
+    );
+
+    assert.equal(dbMock.query.mock.callCount(), 0);
+});
+
+// PRUEBA 19: TOKEN INVALIDO
+test('Rechaza consulta de roles con token invalido', async () => {
+
+    const resultado = await solicitar(
+        '/roles',
+        'token_invalido'
+    );
+
+    assert.equal(resultado.status, 401);
+    assert.equal(resultado.body.success, false);
+
+    assert.equal(
+        Object.hasOwn(resultado.body, 'roles'),
+        false
+    );
+
+    assert.equal(dbMock.query.mock.callCount(), 0);
+});
+
+// PRUEBA 20: CATALOGO VACIO
+test('Devuelve catalogo de roles vacio correctamente', async () => {
+
+    configurarDB({
+        roles: []
+    });
+
+    const resultado = await solicitar('/roles');
+
+    assert.equal(resultado.status, 200);
+
+    assert.deepEqual(
+        resultado.body,
+        {
+            success: true,
+            roles: []
+        }
+    );
+
+    assert.equal(dbMock.query.mock.callCount(), 2);
+});
+
+// PRUEBA 21: ERROR DE MYSQL AL CONSULTAR ROLES
+test('Controla errores de MySQL durante la consulta de roles', async () => {
+
+    configurarDB({
+        errorRoles: true
+    });
+
+    const resultado = await solicitar('/roles');
+
+    assert.equal(resultado.status, 500);
+
+    assert.deepEqual(
+        resultado.body,
+        {
+            success: false,
+            message: 'Error interno al consultar roles'
+        }
     );
 
     assert.equal(dbMock.query.mock.callCount(), 2);

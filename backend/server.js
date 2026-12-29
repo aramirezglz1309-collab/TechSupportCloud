@@ -22,6 +22,8 @@ app.use('/api/auth', authRoutes);
 
 // Rutas de administración de usuarios
 app.use('/api/users', usersRoutes);
+app.use('/api/categories', require('./routes/categories.routes'));
+app.use('/api/tickets', require('./routes/tickets.routes'));
 
 // Comprobar funcionamiento del servidor
 app.get('/api/health', (req, res) => {
@@ -61,6 +63,12 @@ app.get('/api/protected-test', authenticateToken, (req, res) => {
         message: 'Autenticación correcta',
         user: req.user
     });
+});
+
+app.use((error, req, res, next) => {
+    const status = [400, 413, 415].includes(error.status) ? error.status : 500;
+    res.status(status).json({ success:false, message:status === 500 ?
+        'Error interno del servidor' : 'Solicitud inválida' });
 });
 
 // Iniciar servidor
