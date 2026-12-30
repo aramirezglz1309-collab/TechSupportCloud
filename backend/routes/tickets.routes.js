@@ -201,4 +201,56 @@ router.post('/:id/comments',route(async (req,db) => {
     return {id:result.insertId};
 },201));
 
+// CONSULTAR HISTORIAL DE UN TICKET
+router.get('/:id/history', route(async (req, db) => {
+
+    // Validar identificador del ticket
+    const args = [param(req.params.id)];
+
+    // Aplicar permisos según rol, propiedad y asignación
+    const where = scope(req.auth, args);
+
+    // Consultar movimientos en orden cronológico
+    const [rows] = await db.query(
+        `SELECT
+            h.id,
+            h.ticket_id,
+            h.changed_by,
+            u.full_name AS changed_by_name,
+            h.old_status_id,
+            os.name AS old_status,
+            h.new_status_id,
+            ns.name AS new_status,
+            h.description,
+            h.created_at
+         FROM tickets t
+
+         LEFT JOIN ticket_history h
+            ON h.ticket_id = t.id
+
+         LEFT JOIN users u
+            ON u.id = h.changed_by
+
+         LEFT JOIN ticket_status os
+            ON os.id = h.old_status_id
+
+         LEFT JOIN ticket_status ns
+            ON ns.id = h.new_status_id
+
+         WHERE t.id = ?
+           AND ${where}
+
+         ORDER BY h.created_at ASC, h.id ASC`,
+        args
+    );
+
+    // Verificar existencia y autorización del ticket
+    check(rows.length, 404, 'Ticket no disponible');
+
+    // Devolver únicamente movimientos existentes
+    return {
+        history: rows.filter(row => row.id !== null)
+    };
+}));
+
 module.exports = router;

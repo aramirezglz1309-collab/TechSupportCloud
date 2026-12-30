@@ -188,6 +188,119 @@ function iniciarCRM(user) {
         return p;
     }
 
+        // CONSULTAR Y MOSTRAR HISTORIAL DEL TICKET
+    async function mostrarHistorial(view, path) {
+
+        const seccion = el('section');
+
+        const titulo = el('h3', 'Historial del ticket');
+
+        const contenido = el('div');
+
+        const estado = el('p', 'Cargando historial...');
+
+        estado.setAttribute('role', 'status');
+
+        seccion.append(titulo, estado, contenido);
+        view.append(seccion);
+
+        try {
+
+            // Consultar historial del ticket
+            const {history} = await api(path + '/history');
+
+            // Evitar actualizar una vista que ya no está abierta
+            if (!view.isConnected) return;
+
+            // Validar respuesta del servidor
+            if (!Array.isArray(history)) {
+                throw new Error('Respuesta de historial inválida');
+            }
+
+            // Comprobar si existen movimientos
+            if (history.length === 0) {
+                estado.textContent =
+                    'Este ticket todavía no tiene movimientos.';
+                return;
+            }
+
+            // Mostrar movimientos en orden cronológico
+            for (const movimiento of history) {
+
+                const fecha = movimiento.created_at
+                    ? new Date(movimiento.created_at)
+                        .toLocaleString('es-MX')
+                    : 'Fecha no disponible';
+
+                const responsable =
+                    movimiento.changed_by_name || 'Usuario no disponible';
+
+                const descripcion =
+                    movimiento.description || 'Movimiento registrado';
+
+                const elementos = [
+                    texto(descripcion)
+                ];
+
+                // Mostrar cambios efectivos de estado
+                if (
+                    movimiento.old_status &&
+                    movimiento.new_status &&
+                    movimiento.old_status !== movimiento.new_status
+                ) {
+
+                    elementos.push(
+                        el(
+                            'strong',
+                            movimiento.old_status +
+                            ' → ' +
+                            movimiento.new_status
+                        )
+                    );
+
+                } else if (
+                    !movimiento.old_status &&
+                    movimiento.new_status
+                ) {
+
+                    // Estado inicial del ticket
+                    elementos.push(
+                        el(
+                            'strong',
+                            'Estado inicial: ' + movimiento.new_status
+                        )
+                    );
+                }
+
+                // Crear tarjeta del movimiento
+                fila(
+                    contenido,
+                    responsable + ' · ' + fecha,
+                    ...elementos
+                );
+            }
+
+            // Retirar mensaje de carga
+            estado.remove();
+
+        } catch (error) {
+
+            if (!view.isConnected) return;
+
+            contenido.replaceChildren();
+
+            estado.textContent =
+                'No fue posible cargar el historial del ticket.';
+
+            contenido.append(
+                boton('Reintentar', async () => {
+                    seccion.remove();
+                    await mostrarHistorial(view, path);
+                })
+            );
+        }
+    }
+
     async function detalle(id) {
         const path = 'tickets/'+id;
         const view = abrir('Ticket #'+id);
@@ -239,6 +352,8 @@ function iniciarCRM(user) {
             await api(path+'/comments','POST',{message:message.value});
             if (view.isConnected) await detalle(id);
         },message));
+
+        await mostrarHistorial(view, path);
     }
 
     nav.append(boton('Tickets',tickets));

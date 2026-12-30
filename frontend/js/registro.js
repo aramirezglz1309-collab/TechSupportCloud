@@ -1,4 +1,4 @@
-const API_URL = 'http://localhost:3000/api/auth';
+const API_URL = '/api/auth';
 
 const formRegistro = document.getElementById('formRegistro');
 const mensaje = document.getElementById('mensaje');
