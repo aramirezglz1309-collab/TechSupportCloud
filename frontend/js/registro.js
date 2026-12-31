@@ -5,6 +5,9 @@ const mensaje = document.getElementById('mensaje');
 
 formRegistro.addEventListener('submit', async (event) => {
     event.preventDefault();
+    const submit = formRegistro.querySelector('button[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
 
     const full_name = document.getElementById('nombre').value.trim();
     const email = document.getElementById('correo').value.trim();
@@ -43,5 +46,7 @@ formRegistro.addEventListener('submit', async (event) => {
 
         mensaje.textContent =
             'No se pudo conectar con el servidor.';
+    } finally {
+        submit.disabled = false;
     }
 });

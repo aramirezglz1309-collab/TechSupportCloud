@@ -4,12 +4,18 @@ const db = require('./config/db');
 const authRoutes = require('./routes/auth.routes');
 const usersRoutes = require('./routes/users.routes');
 const {
-    authenticateToken
+    authenticateToken, authorizeRoles
 } = require('./middleware/auth.middleware');
 
 require('dotenv').config();
 
 const app = express();
+app.disable('x-powered-by');
+app.use((req,res,next) => {
+    res.set('X-Content-Type-Options','nosniff');
+    res.set('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+    next();
+});
 
 // Configuración general
 app.use(express.json());
@@ -24,6 +30,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/categories', require('./routes/categories.routes'));
 app.use('/api/tickets', require('./routes/tickets.routes'));
+app.use('/api/dashboard', require('./routes/dashboard.routes'));
 
 // Comprobar funcionamiento del servidor
 app.get('/api/health', (req, res) => {
@@ -34,16 +41,13 @@ app.get('/api/health', (req, res) => {
 });
 
 // Comprobar conexión con MySQL
-app.get('/api/db-test', async (req, res) => {
+app.get('/api/db-test', authenticateToken, authorizeRoles('Administrador'), async (req, res) => {
     try {
-        const [rows] = await db.query(
-            'SELECT DATABASE() AS database_name'
-        );
+        await db.query('SELECT 1');
 
         res.json({
             success: true,
-            message: 'Conexión con MySQL exitosa',
-            database: rows[0].database_name
+            message: 'Conexión con MySQL exitosa'
         });
 
     } catch (error) {

@@ -12,13 +12,7 @@ const transitions = new Map([
     ['En proceso','Resuelto'], ['Resuelto','Cerrado']
 ]);
 
-function scope(actor, args) {
-    if (actor.role === 'Administrador') return '1=1';
-    args.push(actor.id);
-    if (actor.role === 'Usuario') return 't.user_id=?';
-    args.push(actor.id);
-    return '(t.user_id=? OR t.assigned_to=?)';
-}
+const scope = require('./ticketScope');
 
 const select = `SELECT t.id,t.title,t.description,t.created_at,t.updated_at,t.user_id,t.assigned_to,
     t.status_id,t.priority_id,t.category_id,s.name AS status,p.name AS priority,c.name AS category,

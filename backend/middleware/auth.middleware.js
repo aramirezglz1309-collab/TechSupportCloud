@@ -107,6 +107,7 @@ async function authenticateToken(req, res, next) {
         if (!user.is_active) {
             return res.status(403).json({
                 success: false,
+                code: 'INACTIVE_ACCOUNT',
                 message: 'Esta cuenta está desactivada'
             });
         }

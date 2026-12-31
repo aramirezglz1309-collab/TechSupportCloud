@@ -95,4 +95,10 @@ btnCerrarSesion.addEventListener('click', cerrarSesion);
 
 // INICIAR DASHBOARD
 
+window.addEventListener('storage', event => {
+    if (event.key === 'token' || event.key === null) window.location.replace('/');
+});
+window.addEventListener('pageshow', event => {
+    if (event.persisted) window.location.reload();
+});
 verificarSesion();

@@ -74,7 +74,7 @@ before(async () => {
     app.use(express.json());
 
     // Registrar rutas
-    for (const name of ['users','categories','tickets']) {
+    for (const name of ['users','categories','tickets','dashboard']) {
         app.use('/api/'+name, require('../routes/'+name+'.routes'));
     }
 
@@ -138,6 +138,30 @@ async function createTicket() {
     const {id} = await call(3,'tickets',201,body,'POST');
     return {path:'tickets/'+id,body,id};
 }
+
+test('Resumen sin datos, filtros, prioridad crítica y visibilidad por rol', async () => {
+    const url = 'dashboard/summary';
+    assert.equal((await fetch(base+url)).status,401);
+    await call(3,url+'?user_id=1',400);
+    const empty = await call(4,url);
+    assert.equal(empty.total,0);
+    assert.equal(empty.statuses.length,6);
+    assert.ok(empty.statuses.every(row => row.count === 0));
+    const {path} = await createTicket();
+    await call(1,path+'/assignment',200,{assigned_to:2});
+    await call(1,path+'/priority',200,{priority_id:24});
+    for (const actor of [1,2,3,4]) {
+        const summary = await call(actor,url);
+        const expected = actor === 4 ? 0 : 1;
+        assert.equal(summary.total,expected);
+        assert.equal(summary.critical.count,expected);
+        assert.equal(summary.statuses.find(s => s.name==='Asignado').count,expected);
+        assert.equal((await call(actor,'tickets?priority_id='+summary.critical.id)).pagination.total,expected);
+    }
+    await call(1,path+'/assignment',200,{assigned_to:5});
+    assert.equal((await call(2,url)).total,0);
+    assert.equal((await call(5,url)).total,1);
+});
 
 test('Propiedad, búsqueda, categorías inactivas y campos protegidos',async () => {
     const {path,body,id} = await createTicket();

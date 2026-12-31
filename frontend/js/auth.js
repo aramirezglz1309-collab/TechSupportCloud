@@ -5,6 +5,9 @@ const mensaje = document.getElementById('mensaje');
 
 formLogin.addEventListener('submit', async (event) => {
     event.preventDefault();
+    const submit = formLogin.querySelector('button[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
 
     const email = document.getElementById('correo').value.trim();
     const password = document.getElementById('password').value;
@@ -44,5 +47,7 @@ formLogin.addEventListener('submit', async (event) => {
         console.error('Error al iniciar sesión:', error);
         mensaje.textContent =
             'No se pudo conectar con el servidor.';
+    } finally {
+        submit.disabled = false;
     }
 });

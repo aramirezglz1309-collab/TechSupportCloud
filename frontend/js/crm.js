@@ -1,12 +1,18 @@
 function iniciarCRM(user) {
     const admin = user.role === 'Administrador';
     const root = document.getElementById('contenidoPrincipal');
-    const nav = el('div');
-    nav.className = 'acciones';
+    const nav = document.querySelector('.menu');
+    nav.replaceChildren();
+    nav.setAttribute('aria-label','Secciones');
+    let seleccion = {};
     const aviso = el('p');
     aviso.setAttribute('role', 'status');
     const panel = el('div');
-    root.append(nav, aviso, panel);
+    root.append(aviso, panel);
+    const carga = el('p');
+    carga.setAttribute('role','status');
+    root.prepend(carga);
+    let pendientes = 0;
 
     function el(tipo, texto = '') {
         const node = document.createElement(tipo);
@@ -21,20 +27,32 @@ function iniciarCRM(user) {
     }
 
     async function api(path, method = 'GET', body) {
-        const r = await fetch('/api/' + path, {
-            method, cache:'no-store', body:JSON.stringify(body),
-            headers:{Authorization:'Bearer ' + localStorage.getItem('token'), 'Content-Type':'application/json'}
-        });
-        if (r.status === 401) cerrarSesion();
-        const data = await r.json();
-        if (!r.ok) throw Error(data.message || 'Error de solicitud');
-        return data;
+        if (++pendientes === 1) carga.textContent = method === 'GET' ? 'Cargando…' : 'Guardando…';
+        try {
+            const r = await fetch('/api/' + path, {
+                method, cache:'no-store', body:JSON.stringify(body),
+                headers:{Authorization:'Bearer ' + localStorage.getItem('token'), 'Content-Type':'application/json'}
+            });
+            if (r.status === 401) cerrarSesion();
+            const data = await r.json();
+            if (data.code === 'INACTIVE_ACCOUNT') cerrarSesion();
+            if (!r.ok) throw Error(data.message || 'Error de solicitud');
+            if (method !== 'GET') aviso.textContent = data.message || 'Cambios guardados.';
+            return data;
+        } finally {
+            if (--pendientes === 0) carga.textContent = '';
+        }
     }
 
     function boton(label, fn) {
         const b = el('button', label);
         b.type = 'button';
-        b.onclick = () => ejecutar(fn);
+        b.onclick = async () => {
+            if (b.disabled) return;
+            b.disabled = true;
+            try { await ejecutar(fn); }
+            finally { b.disabled = false; }
+        };
         return b;
     }
 
@@ -62,6 +80,7 @@ function iniciarCRM(user) {
         f.append(...controls, submit);
         f.onsubmit = event => {
             event.preventDefault();
+            if (submit.disabled) return;
             submit.disabled = true;
             ejecutar(fn).finally(() => { submit.disabled = false; });
         };
@@ -76,29 +95,49 @@ function iniciarCRM(user) {
 
     function abrir(title) {
         const view = el('section');
-        panel.replaceChildren(el('h2', title), view);
-        for (const b of nav.children) b.setAttribute('aria-current', b.textContent === title);
+        const heading = el('h2', title);
+        heading.tabIndex = -1;
+        panel.replaceChildren(heading, view);
+        const section = /^(Crear ticket|Ticket #)/.test(title) ? 'Tickets' : title;
+        for (const b of nav.children) b.setAttribute('aria-current', b.textContent === section ? 'page' : 'false');
+        if (title !== 'Inicio') heading.focus();
+        else window.scrollTo(0,0);
         return view;
     }
 
     function filtros(view, path, campos, render) {
         const results = el('div');
+        if (path === 'tickets') {
+            for (const [k,c] of Object.entries(campos)) {
+                if (seleccion[k]) c.value = seleccion[k];
+                if (c.selectedIndex === -1) c.selectedIndex = 0;
+            }
+        }
         let version = 0;
         async function cargar(page = 1) {
             const n = ++version;
             const q = new URLSearchParams({page});
             for (const [k,c] of Object.entries(campos)) if (c.value.trim()) q.set(k,c.value.trim());
             const data = await api(path + '?' + q);
-            if (version !== n) return;
+            if (version !== n || !view.isConnected) return;
+            if (path === 'tickets') seleccion = Object.fromEntries(q);
             results.replaceChildren();
             const { total, total_pages } = data.pagination;
-            results.append(el('p', total + ' resultados · Página ' + page + ' de ' + Math.max(total_pages,1)));
+            if (page > Math.max(1,total_pages)) return cargar(Math.max(1,total_pages));
+            const cantidad = total === 1 ? '1 resultado' : total + ' resultados';
+            const count = el('p',total ? cantidad + ' · Página ' + page + ' de ' + total_pages : 'Sin resultados. Prueba otros filtros.');
+            count.setAttribute('role','status');
+            results.append(count);
             for (const row of data[path]) render(results, row, () => cargar(page));
             if (page > 1) results.append(boton('Anterior', () => cargar(page-1)));
             if (page < total_pages) results.append(boton('Siguiente', () => cargar(page+1)));
         }
-        view.append(form('Buscar', () => cargar(), ...Object.values(campos)), results);
-        return cargar();
+        const limpiar = boton('Limpiar filtros', () => {
+            for (const c of Object.values(campos)) c.value = '';
+            return cargar();
+        });
+        view.append(form('Buscar', () => cargar(), ...Object.values(campos), limpiar), results);
+        return cargar(path === 'tickets' ? Number(seleccion.page || 1) : 1);
     }
 
     async function usuarios() {
@@ -147,6 +186,46 @@ function iniciarCRM(user) {
         view.append(editor());
         for (const c of categories) fila(view,c.name+' · '+(c.is_active?'Activa':'Inactiva'),editor(c));
     }
+    async function inicio() {
+        const view = abrir('Inicio');
+        const heading = view.previousElementSibling;
+        heading.textContent = 'Resumen de tickets';
+        const subtitulo = admin ? 'Todos los tickets del equipo' :
+            user.role === 'Tecnico' ? 'Tus tickets y los asignados a ti' : 'Tus tickets';
+        view.append(el('p', subtitulo));
+        const grid = el('div');
+        grid.className = 'indicadores';
+        function tarjeta(label, valor, filtro, tono) {
+            const b = boton('', () => {
+                seleccion = filtro;
+                return tickets();
+            });
+            b.className = 'indicador';
+            b.dataset.tono = tono;
+            b.append(el('span', label), el('strong', String(valor)), el('small','Ver tickets →'));
+            grid.append(b);
+        }
+        try {
+            const {total,statuses,critical} = await api('dashboard/summary');
+            if (!view.isConnected) return;
+            tarjeta('Total',total,{},'Total');
+            for (const s of statuses) tarjeta(s.name,s.count,{status_id:s.id},s.name);
+            tarjeta('Prioridad crítica',critical.count,{priority_id:critical.id},'Crítica');
+            view.append(grid);
+            if (!total) view.append(el('p','Aún no hay tickets disponibles.'));
+        } catch {
+            view.append(el('p','No se pudo cargar el resumen.'),boton('Reintentar',inicio));
+        }
+        view.append(boton('Crear ticket',nuevo));
+    }
+
+    function etiqueta(label) {
+        const node = el('strong',label);
+        node.className = 'etiqueta';
+        node.dataset.tono = label;
+        return node;
+    }
+
     async function tickets() {
         const view = abrir('Tickets');
         const {categories,priorities,statuses} = await api('tickets/catalogs');
@@ -160,12 +239,13 @@ function iniciarCRM(user) {
             priority_id:lista('Todas las prioridades',priorities),
             status_id:lista('Todos los estados',statuses)
         }, (parent,t) => fila(parent,'#'+t.id+' · '+t.title+' · '+t.category,
-            el('strong',t.pending?'Reapertura pendiente':t.status),el('span',t.priority),
+            etiqueta(t.status),etiqueta(t.priority),...(t.pending?[etiqueta('Reapertura pendiente')]:[]),
             boton('Ver detalle',() => detalle(t.id))));
     }
 
     async function nuevo() {
         const view = abrir('Crear ticket');
+        view.append(boton('Volver al listado',tickets));
         const {categories} = await api('tickets/catalogs');
         if (!categories.length) {
             view.append(el('p','No hay categorías activas. Contacta al administrador.'));
@@ -309,6 +389,8 @@ function iniciarCRM(user) {
         fila(view,t.category+' · '+t.status+' · Prioridad '+t.priority,
             el('span','Responsable · '+(t.responsible || 'Sin asignar')));
         async function modificar(action,body) {
+            if (action === 'reopen' && body.action !== 'request' &&
+                !confirm(body.action === 'approve' ? '¿Aprobar la reapertura?' : '¿Rechazar la solicitud?')) return;
             await api(path+'/'+action,'PATCH',body);
             if (view.isConnected) await detalle(id);
         }
@@ -344,7 +426,7 @@ function iniciarCRM(user) {
         const {comments} = await api(path+'/comments');
         if (!comments.length) view.append(el('p','Todavía no hay comentarios.'));
         for (const c of comments) {
-            fila(view,c.author+' · '+new Date(c.created_at).toLocaleString('es'),texto(c.message));
+            fila(view,c.author+' · '+new Date(c.created_at).toLocaleString('es-MX'),texto(c.message));
         }
         const message = campo('Escribe un comentario',16000,'','textarea');
         message.required = true;
@@ -356,6 +438,10 @@ function iniciarCRM(user) {
         await mostrarHistorial(view, path);
     }
 
-    nav.append(boton('Tickets',tickets));
+    nav.append(boton('Inicio',inicio),boton('Tickets',() => {
+        seleccion = {};
+        return tickets();
+    }));
     if (admin) nav.append(boton('Usuarios', usuarios),boton('Categorías', categorias));
+    ejecutar(inicio);
 }

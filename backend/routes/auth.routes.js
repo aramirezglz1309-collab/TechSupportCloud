@@ -7,9 +7,14 @@ const {
 } = require('../middleware/auth.middleware');
 
 const router = express.Router();
+const attempts = require('../middleware/attempts');
+router.use((req,res,next) => {
+    res.set('Cache-Control','no-store');
+    next();
+});
 
 // REGISTRO DE USUARIOS
-router.post('/register', async (req, res) => {
+router.post('/register', attempts(10,60000), async (req, res) => {
     try {
         const { full_name, email, password } = req.body || {};
 
@@ -110,7 +115,7 @@ router.post('/register', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error en registro:', error.message);
+        console.error('Error en registro:', error.code || 'INTERNAL');
 
         if (error.code === 'ER_DUP_ENTRY') {
             return res.status(409).json({
@@ -127,7 +132,7 @@ router.post('/register', async (req, res) => {
 });
 
 // INICIO DE SESIÓN
-router.post('/login', async (req, res) => {
+router.post('/login', attempts(10,60000), async (req, res) => {
     try {
         const { email, password } = req.body || {};
 
@@ -145,6 +150,9 @@ router.post('/login', async (req, res) => {
 
         const correo = email.trim().toLowerCase();
 
+        if (correo.length > 150 || Buffer.byteLength(password,'utf8') > 72) {
+            return res.status(400).json({success:false,message:'Datos de acceso inválidos'});
+        }
         const [users] = await db.query(
             `SELECT users.id, users.full_name, users.email,
                     users.password_hash, users.is_active,
@@ -165,19 +173,12 @@ router.post('/login', async (req, res) => {
 
         const user = users[0];
 
-        if (!user.is_active) {
-            return res.status(403).json({
-                success: false,
-                message: 'Esta cuenta está desactivada'
-            });
-        }
-
         const passwordMatch = await bcrypt.compare(
             password,
             user.password_hash
         );
 
-        if (!passwordMatch) {
+        if (!passwordMatch || !user.is_active) {
             return res.status(401).json({
                 success: false,
                 message: 'Credenciales incorrectas'
@@ -223,7 +224,7 @@ router.post('/login', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('Error en inicio de sesión:', error.message);
+        console.error('Error en inicio de sesión:', error.code || 'INTERNAL');
 
         return res.status(500).json({
             success: false,

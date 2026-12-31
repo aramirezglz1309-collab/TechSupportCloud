@@ -746,6 +746,7 @@ async function configurarServidor() {
     app.use('/api/users', usersRoutes);
     app.use('/api/categories', categoriesRoutes);
     app.use('/api/tickets', ticketsRoutes);
+    app.use('/api/dashboard', require('../routes/dashboard.routes'));
 
     // Servir el frontend original
     app.use(
