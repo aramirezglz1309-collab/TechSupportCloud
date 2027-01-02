@@ -4,10 +4,12 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "start": "node server.js",
     "test": "node --test",
     "test:mysql": "node --test checks/mysql.js",
-    "test:all": "node --test tests/*.test.js checks/mysql.js"
-  },
+    "test:transactions": "node --test checks/transactions.js",
+    "test:all": "node --test tests/*.test.js checks/mysql.js checks/transactions.js"
+},
   "keywords": [],
   "author": "",
   "license": "ISC",

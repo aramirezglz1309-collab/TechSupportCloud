@@ -517,3 +517,217 @@ test('Historial: autenticación, validaciones e historial vacío', async () => {
     // Impedir acceso a un usuario ajeno
     await call(4, emptyUrl, 404);
 });
+// REGRESIÓN: campos protegidos al crear tickets
+
+test('Regresión: rechaza campos administrativos al crear tickets', async () => {
+
+    const {body} = await createTicket();
+
+    const antes = await call(
+        3,
+        'tickets'
+    );
+
+    const modificaciones = [
+        {assigned_to: 2},
+        {status_id: 21},
+        {priority_id: 23},
+        {user_id: 1},
+        {id: 999},
+        {created_at: '2026-01-01'}
+    ];
+
+    for (const extra of modificaciones) {
+
+        await call(
+            3,
+            'tickets',
+            400,
+            {
+                ...body,
+                ...extra
+            },
+            'POST'
+        );
+    }
+
+    const despues = await call(
+        3,
+        'tickets'
+    );
+
+    assert.equal(
+        despues.pagination.total,
+        antes.pagination.total
+    );
+});
+
+// REGRESIÓN: cambios rechazados sin movimientos adicionales
+
+test('Regresión: operaciones rechazadas conservan el historial', async () => {
+
+    const {path} = await createTicket();
+
+    const url = path + '/history';
+
+    const antes = await call(1, url);
+
+    // Intento de asignación sin permisos
+    await call(
+        3,
+        path + '/assignment',
+        403,
+        {
+            assigned_to: 2
+        }
+    );
+
+    // Intento de cambio de prioridad sin permisos
+    await call(
+        3,
+        path + '/priority',
+        403,
+        {
+            priority_id: 23
+        }
+    );
+
+    // Intento de cambio de estado sin ser responsable
+    await call(
+        3,
+        path + '/status',
+        403,
+        {
+            status: 'Cerrado'
+        }
+    );
+
+    const despues = await call(1, url);
+
+    assert.deepEqual(
+        despues.history,
+        antes.history
+    );
+
+    const {ticket} = await call(1, path);
+
+    assert.equal(ticket.status, 'Nuevo');
+    assert.equal(ticket.priority, 'Media');
+    assert.equal(ticket.assigned_to, null);
+});
+
+// REGRESIÓN: consistencia del dashboard
+
+test('Regresión: dashboard coincide con los listados por estado', async () => {
+
+    const {path} = await createTicket();
+
+    await call(
+        1,
+        path + '/assignment',
+        200,
+        {
+            assigned_to: 2
+        }
+    );
+
+    await call(
+        2,
+        path + '/status',
+        200,
+        {
+            status: 'En proceso'
+        }
+    );
+
+    for (const actor of [1, 2, 3, 4]) {
+
+        const resumen = await call(
+            actor,
+            'dashboard/summary'
+        );
+
+        const listado = await call(
+            actor,
+            'tickets'
+        );
+
+        assert.equal(
+            resumen.total,
+            listado.pagination.total
+        );
+
+        let suma = 0;
+
+        for (const estado of resumen.statuses) {
+
+            const filtrado = await call(
+                actor,
+                'tickets?status_id=' + estado.id
+            );
+
+            assert.equal(
+                estado.count,
+                filtrado.pagination.total
+            );
+
+            suma += estado.count;
+        }
+
+        assert.equal(suma, resumen.total);
+    }
+});
+
+// REGRESIÓN: aislamiento de datos entre usuarios
+
+test('Regresión: usuario ajeno no obtiene información del ticket', async () => {
+
+    const {path} = await createTicket();
+
+    await call(
+        3,
+        path + '/comments',
+        201,
+        {
+            message: 'Comentario privado de prueba'
+        },
+        'POST'
+    );
+
+    const rutas = [
+        path,
+        path + '/comments',
+        path + '/history'
+    ];
+
+    for (const ruta of rutas) {
+
+        const respuesta = await call(
+            4,
+            ruta,
+            404
+        );
+
+        assert.equal(respuesta.success, false);
+
+        assert.equal(
+            Object.hasOwn(respuesta, 'ticket'),
+            false
+        );
+
+        assert.equal(
+            Object.hasOwn(respuesta, 'comments'),
+            false
+        );
+
+        assert.equal(
+            Object.hasOwn(respuesta, 'history'),
+            false
+        );
+
+        assert.doesNotMatch(
+            JSON.stringify(respuesta),
+            /Comentario privado de prueba/
+        );
+    }
+});

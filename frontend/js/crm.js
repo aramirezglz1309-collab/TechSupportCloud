@@ -26,21 +26,148 @@ function iniciarCRM(user) {
         catch (error) { aviso.textContent = error.message; }
     }
 
+        // SOLICITUDES HTTP DEL CRM
     async function api(path, method = 'GET', body) {
-        if (++pendientes === 1) carga.textContent = method === 'GET' ? 'Cargando…' : 'Guardando…';
+
+        const token = localStorage.getItem('token');
+
+        // Verificar que existe una sesión
+        if (!token) {
+            cerrarSesion();
+            throw new Error('Sesión no disponible.');
+        }
+
+        // Mostrar indicador de carga
+        if (++pendientes === 1) {
+
+            carga.textContent = method === 'GET'
+                ? 'Cargando…'
+                : 'Guardando…';
+        }
+
+        // Limitar el tiempo de espera de las consultas
+        const controlador = new AbortController();
+
+        const tiempoEspera = setTimeout(() => {
+            controlador.abort();
+        }, 20000);
+
         try {
-            const r = await fetch('/api/' + path, {
-                method, cache:'no-store', body:JSON.stringify(body),
-                headers:{Authorization:'Bearer ' + localStorage.getItem('token'), 'Content-Type':'application/json'}
+
+            const respuesta = await fetch('/api/' + path, {
+
+                method,
+
+                cache: 'no-store',
+
+                signal: controlador.signal,
+
+                headers: {
+                    Authorization: 'Bearer ' + token,
+                    'Content-Type': 'application/json'
+                },
+
+                body: body === undefined
+                    ? undefined
+                    : JSON.stringify(body)
             });
-            if (r.status === 401) cerrarSesion();
-            const data = await r.json();
-            if (data.code === 'INACTIVE_ACCOUNT') cerrarSesion();
-            if (!r.ok) throw Error(data.message || 'Error de solicitud');
-            if (method !== 'GET') aviso.textContent = data.message || 'Cambios guardados.';
+
+            // Sesión inválida o expirada
+            if (respuesta.status === 401) {
+
+                cerrarSesion();
+
+                throw new Error(
+                    'Tu sesión ha expirado.'
+                );
+            }
+
+            // Interpretar respuesta del servidor
+            const data = await respuesta.json();
+
+            if (!data || typeof data !== 'object' ||
+                Array.isArray(data)) {
+
+                throw new Error(
+                    'El servidor devolvió una respuesta inválida.'
+                );
+            }
+
+            // Cuenta desactivada
+            if (data.code === 'INACTIVE_ACCOUNT') {
+
+                cerrarSesion();
+
+                throw new Error(
+                    'Esta cuenta está desactivada.'
+                );
+            }
+
+            // Demasiadas solicitudes
+            if (respuesta.status === 429) {
+
+                throw new Error(
+                    'Demasiadas solicitudes. Inténtalo más tarde.'
+                );
+            }
+
+            // Controlar errores de la API
+            if (!respuesta.ok || data.success !== true) {
+
+                throw new Error(
+                    data.message ||
+                    'No fue posible completar la operación.'
+                );
+            }
+
+            // Confirmar operaciones de escritura
+            if (method !== 'GET') {
+
+                aviso.textContent =
+                    data.message || 'Cambios guardados.';
+            }
+
             return data;
+
+        } catch (error) {
+
+            // Solicitud cancelada por tiempo de espera
+            if (error.name === 'AbortError') {
+
+                throw new Error(
+                    method === 'GET'
+                        ? 'El servidor tardó demasiado en responder.'
+                        : 'No se pudo confirmar la operación. Actualiza la información antes de volver a intentarlo.'
+                );
+            }
+
+            // Error de conectividad
+            if (error instanceof TypeError) {
+
+                throw new Error(
+                    method === 'GET'
+                        ? 'No se pudo conectar con el servidor.'
+                        : 'Se perdió la conexión. Verifica los datos antes de repetir la operación.'
+                );
+            }
+
+            // Respuesta JSON incorrecta
+            if (error instanceof SyntaxError) {
+
+                throw new Error(
+                    'El servidor devolvió una respuesta inválida.'
+                );
+            }
+
+            throw error;
+
         } finally {
-            if (--pendientes === 0) carga.textContent = '';
+
+            clearTimeout(tiempoEspera);
+
+            if (--pendientes === 0) {
+                carga.textContent = '';
+            }
         }
     }
 
